@@ -13,6 +13,7 @@
     height:100%;overflow:hidden;background:#161616;
     font-family:'Inter',system-ui,sans-serif;
     -webkit-font-smoothing:antialiased;
+    transition:background .4s ease;
   }
   .stage{position:fixed;inset:0;}
   #cv{display:block;width:100%;height:100%;}
@@ -23,98 +24,154 @@
   }
 
   /* ── Panel ───────────────────────────────────────────── */
+  @keyframes panelIn{
+    from{opacity:0;transform:translateY(-10px) scale(.98);}
+    to{opacity:1;transform:translateY(0) scale(1);}
+  }
+
+  /* Wrap docks the panel flush to the right edge and slides it in/out */
+  .panel-wrap{
+    position:fixed;top:20px;right:0;z-index:20;
+    transition:transform .45s cubic-bezier(.4,0,.2,1);
+  }
+  .panel-wrap.collapsed{transform:translateX(100%);}
+  .panel-wrap.dragging{transition:none;}
+
+  .panel-handle{
+    position:absolute;top:50%;left:-26px;transform:translateY(-50%);
+    width:26px;height:64px;padding:0;
+    border:1px solid rgba(255,255,255,.07);border-right:0;
+    border-radius:12px 0 0 12px;
+    background:rgba(13,13,13,.85);
+    backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+    display:flex;align-items:center;justify-content:center;
+    cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;
+    box-shadow:-4px 0 16px -6px rgba(0,0,0,.4);
+    transition:background .2s ease;
+  }
+  .panel-handle:hover{background:rgba(28,28,32,.9);}
+  .panel-handle:active,.panel-wrap.dragging .panel-handle{cursor:grabbing;}
+  .handle-chevron{transition:transform .4s cubic-bezier(.4,0,.2,1);}
+  .panel-wrap.collapsed .handle-chevron{transform:rotate(180deg);}
+
   .panel{
-    position:fixed;top:20px;right:20px;width:260px;z-index:20;
+    width:264px;
+    max-height:calc(100vh - 40px);overflow-y:auto;
     background:rgba(13,13,13,.85);
     backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
     border:1px solid rgba(255,255,255,.07);
-    border-radius:16px;
+    border-radius:16px 0 0 16px;
     padding:20px;
     color:#FDFDFD;
+    box-shadow:0 20px 60px -20px rgba(0,0,0,.5);
+    animation:panelIn .55s cubic-bezier(.16,1,.3,1);
   }
+  .panel::-webkit-scrollbar{width:5px;}
+  .panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:3px;}
+  .panel{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.15) transparent;}
 
-  /* Logo */
-  .logo{
-    font-family:'Archivo',sans-serif;font-weight:400;
-    font-size:13px;letter-spacing:.12em;text-transform:uppercase;
-    color:rgba(253,253,253,.35);
-    margin-bottom:18px;
-  }
-
-  /* Dark/Light toggle — matches brand pill toggle */
-  .mode-toggle{
-    display:flex;
-    background:#3D3948;
-    border-radius:10px;
-    padding:3px;
+  /* Theme switch — iOS-style toggle */
+  .switch-row{
+    display:flex;align-items:center;justify-content:center;gap:12px;
     margin-bottom:20px;
-    gap:2px;
   }
-  .mode-toggle button{
-    flex:1;border:0;cursor:pointer;
-    padding:8px 0;border-radius:8px;
-    font-family:'Inter',sans-serif;font-size:12px;font-weight:500;
-    color:rgba(253,253,253,.45);
-    background:transparent;
-    transition:all .2s;
-    letter-spacing:.01em;
+  .switch-icon{
+    width:14px;height:14px;color:rgba(253,253,253,.35);
+    transition:color .3s;flex-shrink:0;
   }
-  .mode-toggle button.active{
-    background:#FDFDFD;color:#161616;
+  .switch-icon.active{color:rgba(253,253,253,.85);}
+  .ios-switch{position:relative;width:42px;height:24px;display:inline-block;flex-shrink:0;}
+  .ios-switch input{position:absolute;opacity:0;width:0;height:0;}
+  .switch-track{
+    position:absolute;inset:0;border-radius:999px;cursor:pointer;
+    background:#3D3948;
+    transition:background .35s cubic-bezier(.4,0,.2,1);
   }
+  .switch-thumb{
+    position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;
+    background:#FDFDFD;
+    box-shadow:0 1px 4px rgba(0,0,0,.4);
+    transition:transform .35s cubic-bezier(.4,0,.2,1);
+  }
+  .ios-switch input:checked ~ .switch-track{
+    background:linear-gradient(135deg,#7979B2,#FA93CB,#A769FF);
+  }
+  .ios-switch input:checked ~ .switch-track .switch-thumb{transform:translateX(18px);}
 
   /* Section labels — Inter Light */
   .section-label{
     font-family:'Inter',sans-serif;font-weight:300;
     font-size:10px;letter-spacing:.1em;text-transform:uppercase;
-    color:rgba(253,253,253,.35);
+    color:rgba(253,253,253,.48);
     margin:0 0 8px;
   }
+  #label-finetune{margin-top:22px;}
 
-  /* Mood chips — brand secondary button style */
-  .chip-row{display:flex;gap:4px;margin-bottom:4px;}
-  .chip-row button{
-    flex:1;border:0;cursor:pointer;
-    padding:7px 0;border-radius:8px;
-    font-family:'Inter',sans-serif;font-size:11px;font-weight:400;
-    color:rgba(253,253,253,.5);
-    background:#3D3948;
-    transition:all .18s;
-    letter-spacing:.01em;
-  }
-  .chip-row button:hover{background:#585462;color:#FDFDFD;}
-  .chip-row button.active{
-    background:linear-gradient(135deg,#7979B2,#FA93CB,#DE73B9,#A769FF,#161616);
-    color:#FDFDFD;
-  }
-
-  /* Fine tune accordion */
-  .adv-toggle{
-    width:100%;border:0;background:none;
-    color:rgba(253,253,253,.3);
+  /* Mood slider */
+  .mood-wrap{margin-bottom:16px;}
+  .mood-ticks{display:flex;justify-content:space-between;margin-top:7px;}
+  .mood-ticks span{
     font-family:'Inter',sans-serif;font-size:10px;font-weight:400;
-    letter-spacing:.08em;text-transform:uppercase;
-    cursor:pointer;text-align:left;
-    padding:10px 0 4px;
-    display:flex;align-items:center;gap:5px;
+    color:rgba(253,253,253,.45);
+    transition:color .25s ease,font-weight .25s ease;
+    letter-spacing:.02em;
   }
-  .adv-toggle svg{transition:transform .2s;flex-shrink:0;}
-  .adv-toggle.open svg{transform:rotate(90deg);}
-  #adv-panel{display:none;}
-  #adv-panel.open{display:block;padding-top:6px;}
+  #mood-slider{margin:0;}
+  #mood-slider::-webkit-slider-runnable-track{
+    background:linear-gradient(90deg,#585462,#8A7DF4 50%,#F558AE 100%);
+  }
+  #mood-slider::-moz-range-track{
+    background:linear-gradient(90deg,#585462,#8A7DF4 50%,#F558AE 100%);
+  }
+
+  /* Fine tune — always visible */
+  #adv-panel{padding-top:2px;}
 
   /* Sliders */
-  .row{margin-bottom:9px;}
+  .row{margin-bottom:10px;}
   .row label{
-    display:flex;justify-content:space-between;margin-bottom:4px;
-    font-size:11px;font-weight:300;color:rgba(253,253,253,.55);
+    display:flex;justify-content:space-between;margin-bottom:5px;
+    font-size:11px;font-weight:300;color:rgba(253,253,253,.65);
   }
-  .row label span{color:rgba(253,253,253,.3);}
-  .row input[type=range]{
-    width:100%;height:2px;
-    accent-color:#8A7DF4;
-    cursor:pointer;
+  .row label span{
+    color:rgba(253,253,253,.4);font-variant-numeric:tabular-nums;
+    transition:color .15s ease,text-shadow .15s ease;
   }
+  .row label span.glow{
+    color:#FDFDFD;
+    text-shadow:0 0 8px rgba(138,125,244,.85),0 0 16px rgba(245,88,174,.35);
+  }
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;
+    width:100%;height:14px;background:transparent;cursor:pointer;margin:0;
+  }
+  input[type=range]::-webkit-slider-runnable-track{
+    height:3px;border-radius:2px;background:rgba(255,255,255,.12);
+  }
+  input[type=range]::-moz-range-track{
+    height:3px;border-radius:2px;background:rgba(255,255,255,.12);
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#FDFDFD;margin-top:-5px;
+    box-shadow:0 0 0 4px rgba(138,125,244,.22),0 1px 3px rgba(0,0,0,.35);
+    transition:box-shadow .2s ease,transform .15s ease;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:13px;height:13px;border-radius:50%;border:none;
+    background:#FDFDFD;
+    box-shadow:0 0 0 4px rgba(138,125,244,.22),0 1px 3px rgba(0,0,0,.35);
+    transition:box-shadow .2s ease,transform .15s ease;
+  }
+  input[type=range]:active::-webkit-slider-thumb{
+    transform:scale(1.2);box-shadow:0 0 0 6px rgba(138,125,244,.32),0 1px 3px rgba(0,0,0,.35);
+  }
+  input[type=range]:active::-moz-range-thumb{
+    transform:scale(1.2);box-shadow:0 0 0 6px rgba(138,125,244,.32),0 1px 3px rgba(0,0,0,.35);
+  }
+  #mood-slider::-webkit-slider-thumb{width:15px;height:15px;margin-top:-6px;}
+  #mood-slider::-moz-range-thumb{width:15px;height:15px;}
 
   /* Divider */
   .divider{
@@ -136,7 +193,9 @@
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='rgba(253,253,253,.3)'/%3E%3C/svg%3E");
     background-repeat:no-repeat;background-position:right 10px center;
     background-color:#3D3948;
+    transition:background-color .18s ease;
   }
+  select:hover{background-color:#454150;}
   select option{background:#2a2a2a;color:#FDFDFD;}
 
   /* Buttons — brand style */
@@ -147,11 +206,13 @@
     color:#FDFDFD;
     background:linear-gradient(135deg,#7979B2,#FA93CB,#DE73B9,#A769FF,#161616);
     background-size:200% 100%;
-    transition:opacity .2s,background-position .3s;
+    transition:opacity .2s ease,background-position .35s ease,transform .12s ease;
     margin-bottom:6px;
     letter-spacing:.01em;
   }
-  .btn-primary:hover{opacity:.88;}
+  .btn-primary:hover{opacity:.88;background-position:100% 0;}
+  .btn-primary:active{transform:scale(.97);}
+  .btn-primary:disabled{opacity:.5;cursor:default;transform:none;}
 
   .btn-secondary{
     width:100%;border:1px solid rgba(255,255,255,.1);cursor:pointer;
@@ -159,10 +220,14 @@
     font-family:'Inter',sans-serif;font-size:12px;font-weight:400;
     color:rgba(253,253,253,.7);
     background:#3D3948;
-    transition:background .18s,color .18s;
+    transition:background .18s ease,color .18s ease,transform .12s ease;
     letter-spacing:.01em;
+    margin-bottom:6px;
   }
+  .btn-secondary:last-child{margin-bottom:0;}
   .btn-secondary:hover{background:#585462;color:#FDFDFD;}
+  .btn-secondary:active{transform:scale(.97);}
+  .btn-secondary:disabled{opacity:.5;cursor:default;transform:none;}
 
   /* Code export modal */
   .modal-backdrop{
@@ -175,6 +240,7 @@
     background:#1e1e24;border:1px solid rgba(255,255,255,.08);
     border-radius:16px;padding:24px;width:520px;max-width:92vw;
     color:#FDFDFD;
+    animation:panelIn .35s cubic-bezier(.16,1,.3,1);
   }
   .modal-title{
     font-family:'Archivo',sans-serif;font-weight:400;font-size:15px;
@@ -182,7 +248,7 @@
   }
   .modal-sub{
     font-family:'Inter',sans-serif;font-weight:300;font-size:11px;
-    color:rgba(253,253,253,.45);margin-bottom:16px;line-height:1.5;
+    color:rgba(253,253,253,.55);margin-bottom:16px;line-height:1.5;
   }
   .code-box{
     display:block;width:100%;resize:none;
@@ -198,7 +264,7 @@
   }
   .modal-actions{display:flex;gap:8px;}
   .modal-actions .btn-primary{margin:0;flex:1;}
-  .modal-actions .btn-secondary{flex:1;}
+  .modal-actions .btn-secondary{flex:1;margin:0;}
 
   /* Recording/progress */
   .rec-indicator{
@@ -212,7 +278,7 @@
   .progress-wrap{display:none;margin-top:8px;}
   .progress-wrap.active{display:block;}
   .progress-bar{height:2px;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden;}
-  .progress-fill{height:100%;width:0%;background:linear-gradient(90deg,#8A7DF4,#F558AE);transition:width .1s;}
+  .progress-fill{height:100%;width:0%;background:linear-gradient(90deg,#8A7DF4,#F558AE);transition:width .1s linear;}
 
   /* Copied toast */
   .toast{
@@ -221,9 +287,10 @@
     border-radius:8px;padding:8px 18px;
     font-family:'Inter',sans-serif;font-size:12px;font-weight:400;
     color:#FDFDFD;
-    opacity:0;transition:opacity .2s;pointer-events:none;z-index:200;
+    opacity:0;transition:opacity .2s ease,transform .2s ease;pointer-events:none;z-index:200;
+    transform:translateX(-50%) translateY(4px);
   }
-  .toast.show{opacity:1;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 </style>
 </head>
 <body>
@@ -232,27 +299,32 @@
   <div id="grain-overlay"></div>
 </div>
 
+<div class="panel-wrap" id="panel-wrap">
+<button class="panel-handle" id="panel-handle" aria-label="Toggle panel">
+  <svg class="handle-chevron" width="6" height="10" viewBox="0 0 6 10" fill="none"><path d="M5 1L1 5l4 4" stroke="rgba(253,253,253,.4)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>
 <div class="panel">
-  <div class="logo">Ooho</div>
 
-  <div class="mode-toggle">
-    <button id="btn-dark" class="active">Dark</button>
-    <button id="btn-light">Light</button>
+  <div class="switch-row">
+    <svg class="switch-icon active" id="icon-moon" viewBox="0 0 24 24" fill="currentColor"><path d="M20.742 13.045a8.088 8.088 0 0 1-2.077.273c-4.508 0-8.164-3.656-8.164-8.164 0-1.166.245-2.277.686-3.281a10.108 10.108 0 1 0 9.555 11.172z"/></svg>
+    <label class="ios-switch">
+      <input type="checkbox" id="mode-switch">
+      <span class="switch-track"><span class="switch-thumb"></span></span>
+    </label>
+    <svg class="switch-icon" id="icon-sun" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
   </div>
 
   <div class="section-label">Mood</div>
-  <div class="chip-row" id="moods">
-    <button data-m="subtle">Subtle</button>
-    <button data-m="velvet" class="active">Velvet</button>
-    <button data-m="intense">Intense</button>
+  <div class="mood-wrap">
+    <input type="range" id="mood-slider" min="0" max="100" step="1" value="50">
+    <div class="mood-ticks">
+      <span id="tick-subtle">Subtle</span>
+      <span id="tick-velvet">Velvet</span>
+      <span id="tick-intense">Intense</span>
+    </div>
   </div>
 
-  <button class="adv-toggle" id="adv-btn">
-    <svg width="5" height="8" viewBox="0 0 5 8" fill="none">
-      <path d="M1 1l3 3-3 3" stroke="rgba(253,253,253,.3)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
-    Fine tune
-  </button>
+  <div class="section-label" id="label-finetune">Fine Tune</div>
   <div id="adv-panel">
     <div class="row"><label>Speed <span id="vSpeed"></span></label><input type="range" id="speed" min="0" max="0.15" step="0.005"></div>
     <div class="row"><label>Scale <span id="vScale"></span></label><input type="range" id="scale" min="0.08" max="1.4" step="0.01"></div>
@@ -278,21 +350,23 @@
     <option value="1080x1080">1080 × 1080 — Square</option>
   </select>
   <button class="btn-primary" id="btn-export-png">Export PNG</button>
-  <button class="btn-secondary" id="btn-export-embed">Copy Webflow Embed Code</button>
+  <button class="btn-secondary" id="btn-export-video">Export Video (10s)</button>
+  <button class="btn-secondary" id="btn-export-embed">Copy Embed Code</button>
 
   <div class="rec-indicator" id="rec-indicator">
-    <div class="rec-dot"></div> Generating PNG…
+    <div class="rec-dot"></div> <span id="rec-text">Generating PNG…</span>
   </div>
   <div class="progress-wrap" id="progress-wrap">
     <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
   </div>
 </div>
+</div>
 
 <!-- Embed code modal -->
 <div class="modal-backdrop" id="modal">
   <div class="modal">
-    <div class="modal-title">Webflow Embed Code</div>
-    <div class="modal-sub">Paste this into a Webflow HTML Embed component. Set the embed element to position: absolute, width: 100%, height: 100% to fill its section.</div>
+    <div class="modal-title">Embed Code</div>
+    <div class="modal-sub">Paste this into the HTML of the element you want as a background. It always fills its direct parent — never a larger container — so give that specific parent "Position: Relative" and a height (e.g. min-height: 100vh) in the Style panel. You can edit the CSS at the top of the snippet directly for a different size or position. If nothing shows, open your browser console for a line starting with "[BG]".</div>
     <textarea class="code-box" id="code-box" readonly spellcheck="false"></textarea>
     <div class="modal-actions">
       <button class="btn-primary" id="btn-copy-code">Copy Code</button>
@@ -412,35 +486,99 @@ function syncUI(){
   grainEl.style.opacity=state.overlay;
 }
 
+// ── Panel drawer — drag or click the handle to pull it out / put it back ───────
+(function(){
+  const wrap=document.getElementById('panel-wrap');
+  const panel=document.querySelector('.panel');
+  const handle=document.getElementById('panel-handle');
+  let isOpen=true, dragging=false, dragMoved=false, startX=0, startTranslate=0;
+
+  handle.addEventListener('pointerdown',e=>{
+    dragging=true;dragMoved=false;startX=e.clientX;
+    startTranslate=isOpen?0:panel.offsetWidth;
+    wrap.classList.add('dragging');
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener('pointermove',e=>{
+    if(!dragging)return;
+    const delta=e.clientX-startX;
+    if(Math.abs(delta)>3)dragMoved=true;
+    const max=panel.offsetWidth;
+    const t=Math.max(0,Math.min(max,startTranslate+delta));
+    wrap.style.transform=`translateX(${t}px)`;
+  });
+  function endDrag(e){
+    if(!dragging)return;
+    dragging=false;
+    wrap.classList.remove('dragging');
+    wrap.style.transform='';
+    if(dragMoved){
+      const delta=e.clientX-startX;
+      const max=panel.offsetWidth;
+      const t=Math.max(0,Math.min(max,startTranslate+delta));
+      isOpen=t<max/2;
+    }else{
+      isOpen=!isOpen;
+    }
+    wrap.classList.toggle('collapsed',!isOpen);
+  }
+  handle.addEventListener('pointerup',endDrag);
+  handle.addEventListener('pointercancel',endDrag);
+})();
+
 // ── Controls ──────────────────────────────────────────────────────────────────
-document.getElementById('btn-dark').onclick=()=>{
-  mode='dark';
-  document.getElementById('btn-dark').classList.add('active');
-  document.getElementById('btn-light').classList.remove('active');
+const modeSwitch=document.getElementById('mode-switch');
+const iconMoon=document.getElementById('icon-moon');
+const iconSun=document.getElementById('icon-sun');
+modeSwitch.addEventListener('change',()=>{
+  mode=modeSwitch.checked?'light':'dark';
+  iconMoon.classList.toggle('active',mode==='dark');
+  iconSun.classList.toggle('active',mode==='light');
   applyPalette();
-};
-document.getElementById('btn-light').onclick=()=>{
-  mode='light';
-  document.getElementById('btn-light').classList.add('active');
-  document.getElementById('btn-dark').classList.remove('active');
-  applyPalette();
-};
-document.querySelectorAll('#moods button').forEach(btn=>btn.onclick=()=>{
-  document.querySelector('#moods .active').classList.remove('active');
-  btn.classList.add('active');
-  Object.assign(state,MOODS[btn.dataset.m]);
+});
+
+// Mood slider — continuously interpolates between Subtle → Velvet → Intense
+function lerpMood(v){
+  const a = v<=50 ? MOODS.subtle : MOODS.velvet;
+  const b = v<=50 ? MOODS.velvet : MOODS.intense;
+  const t = v<=50 ? v/50 : (v-50)/50;
+  const out={};
+  for(const k in a) out[k]=a[k]+(b[k]-a[k])*t;
+  return out;
+}
+function updateMoodTicks(v){
+  const wSubtle=Math.max(0,1-v/50);
+  const wIntense=Math.max(0,(v-50)/50);
+  const wVelvet=1-wSubtle-wIntense;
+  const set=(id,w)=>{
+    const el=document.getElementById(id);
+    el.style.opacity=(0.35+0.65*w).toFixed(2);
+    el.style.fontWeight=w>0.5?'500':'400';
+  };
+  set('tick-subtle',wSubtle);set('tick-velvet',wVelvet);set('tick-intense',wIntense);
+}
+const moodSlider=document.getElementById('mood-slider');
+moodSlider.addEventListener('input',e=>{
+  const v=+e.target.value;
+  Object.assign(state,lerpMood(v));
+  updateMoodTicks(v);
   syncUI();pushUniforms();
 });
-[['speed','speed'],['scale','scale'],['warp','warp'],['folds','folds'],
- ['crease','crease'],['vig','vig'],['grain-r','grain'],['overlay','overlay']
-].forEach(([id,key])=>{
+updateMoodTicks(+moodSlider.value);
+
+[['speed','speed','vSpeed'],['scale','scale','vScale'],['warp','warp','vWarp'],['folds','folds','vFolds'],
+ ['crease','crease','vCrease'],['vig','vig','vVig'],['grain-r','grain','vGrain'],['overlay','overlay','vOverlay']
+].forEach(([id,key,valId])=>{
   const el=document.getElementById(id);
-  if(el)el.addEventListener('input',e=>{state[key]=parseFloat(e.target.value);syncUI();pushUniforms();});
+  if(!el)return;
+  el.addEventListener('input',e=>{state[key]=parseFloat(e.target.value);syncUI();pushUniforms();});
+  const valEl=document.getElementById(valId);
+  const glowOn=()=>valEl.classList.add('glow');
+  const glowOff=()=>valEl.classList.remove('glow');
+  el.addEventListener('pointerdown',glowOn);
+  el.addEventListener('pointerup',glowOff);
+  el.addEventListener('pointercancel',glowOff);
 });
-document.getElementById('adv-btn').onclick=function(){
-  this.classList.toggle('open');
-  document.getElementById('adv-panel').classList.toggle('open');
-};
 
 // ── Resize ────────────────────────────────────────────────────────────────────
 function resize(){
@@ -460,14 +598,41 @@ const start=performance.now();
   requestAnimationFrame(loop);
 })(performance.now());
 
+// ── Export busy-state helpers ────────────────────────────────────────────────
+let exporting=false;
+const btnPng=document.getElementById('btn-export-png');
+const btnVideo=document.getElementById('btn-export-video');
+const recIndicator=document.getElementById('rec-indicator');
+const recText=document.getElementById('rec-text');
+const progressWrap=document.getElementById('progress-wrap');
+const progressFill=document.getElementById('progress-fill');
+function beginExport(label){
+  exporting=true;
+  btnPng.disabled=true;btnVideo.disabled=true;
+  recText.textContent=label;
+  recIndicator.classList.add('active');
+  progressWrap.classList.add('active');
+  progressFill.style.width='0%';
+}
+function endExport(){
+  exporting=false;
+  btnPng.disabled=false;btnVideo.disabled=false;
+  recIndicator.classList.remove('active');
+  progressWrap.classList.remove('active');
+  progressFill.style.width='0%';
+}
+
 // ── PNG Export ────────────────────────────────────────────────────────────────
-document.getElementById('btn-export-png').onclick=()=>{
+btnPng.onclick=()=>{
+  if(exporting)return;
+  beginExport('Generating PNG…');
+  progressFill.style.width='60%';
   const val=document.getElementById('png-size').value;
   const[w,h]=val.split('x').map(Number);
   const oc=document.createElement('canvas');
   oc.width=w;oc.height=h;
   const og=oc.getContext('webgl');
-  if(!og){alert('WebGL not available for export');return;}
+  if(!og){alert('WebGL not available for export');endExport();return;}
   function compOff(t,s){const sh=og.createShader(t);og.shaderSource(sh,s);og.compileShader(sh);return sh;}
   const op=og.createProgram();
   og.attachShader(op,compOff(og.VERTEX_SHADER,VERT));
@@ -502,26 +667,72 @@ document.getElementById('btn-export-png').onclick=()=>{
     ctx.fillStyle=ctx.createPattern(gCanvas,'repeat');ctx.fillRect(0,0,w,h);
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
   }
+  progressFill.style.width='100%';
   fc.toBlob(blob=>{
     const a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
     a.download=`ooho-gradient-${mode}-${w}x${h}.png`;
     a.click();URL.revokeObjectURL(a.href);
+    setTimeout(endExport,200);
   },'image/png');
 };
 
-// ── Webflow Embed Code Generator ──────────────────────────────────────────────
+// ── Video Export (10s WebM) ──────────────────────────────────────────────────
+btnVideo.onclick=()=>{
+  if(exporting)return;
+  if(!canvas.captureStream || typeof MediaRecorder==='undefined'){
+    alert('Video export isn\'t supported in this browser.');
+    return;
+  }
+  let mimeType='video/webm;codecs=vp9';
+  if(!MediaRecorder.isTypeSupported(mimeType))mimeType='video/webm';
+  const stream=canvas.captureStream(30);
+  let recorder;
+  try{
+    recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:9000000});
+  }catch(e){
+    alert('Video export isn\'t supported in this browser.');
+    return;
+  }
+  const chunks=[];
+  recorder.ondataavailable=e=>{if(e.data && e.data.size)chunks.push(e.data);};
+  beginExport('Recording video…');
+  const duration=10000;
+  const t0=performance.now();
+  (function tick(){
+    const elapsed=performance.now()-t0;
+    progressFill.style.width=Math.min(100,elapsed/duration*100).toFixed(1)+'%';
+    if(elapsed<duration && exporting)requestAnimationFrame(tick);
+  })();
+  recorder.onstop=()=>{
+    const blob=new Blob(chunks,{type:mimeType});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=`ooho-gradient-${mode}-10s.webm`;
+    a.click();URL.revokeObjectURL(a.href);
+    endExport();
+  };
+  recorder.start();
+  setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop();},duration);
+};
+
+// ── Embed Code Generator ──────────────────────────────────────────────────────
 function generateEmbedCode(){
   const p=PALETTES[mode];
   const s=state;
   // unique ID per export so multiple embeds on one page don't clash
   const uid='og'+(Math.random()*1e6|0);
   const FRAG_MINI='precision highp float;uniform float u_time,u_scale,u_warp,u_folds,u_crease,u_vig,u_grain;uniform vec2 u_res;uniform vec3 u_c1,u_c2,u_c3,u_c4,u_sh;vec3 m289(vec3 x){return x-floor(x*(1./289.))*289.;}vec2 m289v(vec2 x){return x-floor(x*(1./289.))*289.;}vec3 perm(vec3 x){return m289(((x*34.)+1.)*x);}float sn(vec2 v){const vec4 C=vec4(0.211324865405187,0.366025403784439,-0.577350269189626,0.024390243902439);vec2 i=floor(v+dot(v,C.yy));vec2 x0=v-i+dot(i,C.xx);vec2 i1=(x0.x>x0.y)?vec2(1,0):vec2(0,1);vec4 x12=x0.xyxy+C.xxzz;x12.xy-=i1;i=m289v(i);vec3 p=perm(perm(i.y+vec3(0,i1.y,1))+i.x+vec3(0,i1.x,1));vec3 m=max(0.5-vec3(dot(x0,x0),dot(x12.xy,x12.xy),dot(x12.zw,x12.zw)),0.);m*=m;m*=m;vec3 x=2.*fract(p*C.www)-1.;vec3 h=abs(x)-.5;vec3 ox=floor(x+.5);vec3 a0=x-ox;m*=1.79284291400159-0.85373472095314*(a0*a0+h*h);vec3 g;g.x=a0.x*x0.x+h.x*x0.y;g.yz=a0.yz*x12.xz+h.yz*x12.yw;return 130.*dot(m,g);}float fbm(vec2 p){float v=0.,a=0.6;for(int i=0;i<3;i++){v+=a*sn(p);p*=1.9;a*=0.5;}return v;}void main(){vec2 uv=gl_FragCoord.xy/u_res;vec2 p=(uv-.5);p.x*=u_res.x/u_res.y;p*=u_scale;float t=u_time;vec2 q=vec2(fbm(p+.10*t),fbm(p+vec2(2.3,7.1)-.10*t));vec2 r=vec2(fbm(p+u_warp*q+.07*t),fbm(p+u_warp*q+vec2(5.2,1.3)-.07*t));float base=fbm(p+u_warp*r);float ribbon=sin(base*3.14159*u_folds+length(q)*1.5+t*.25);float val=.5+.5*ribbon;vec3 col=mix(u_c1,u_c2,smoothstep(0.,.55,val));col=mix(col,u_c3,smoothstep(.45,1.,val));col=mix(col,u_c4,clamp(length(r)*.7,0.,1.));float seam=smoothstep(0.,u_crease,abs(ribbon));col=mix(u_sh,col,seam);float d=length(uv-.5)*1.35;col*=mix(1.,smoothstep(1.25,.15,d),u_vig);float gn=fract(sin(dot(gl_FragCoord.xy+u_time,vec2(12.9898,78.233)))*43758.5453);col+=(gn-.5)*u_grain;gl_FragColor=vec4(col,1.);}';
-  return `<!-- Ooho Gradient Background — paste into a Webflow HTML Embed block.
-     On the embed element set: position absolute, width 100%, height 100%
-     Make sure the parent Section has position: relative set. -->
+  return `<!-- Gradient Background — paste into the HTML block for the
+     element you want as a background. The background always fills its
+     DIRECT parent (whatever element this Embed sits inside) — never a
+     larger container. Give that specific parent "Position: Relative" and
+     a height (e.g. min-height: 100vh) in the Style panel. Edit the
+     #${uid}-wrap rule below directly if you want a different size or
+     position. If nothing shows, open the browser console: any failure
+     here logs a line starting with "[BG]". -->
 <style>
-#${uid}-wrap{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;z-index:0;pointer-events:none;}
+#${uid}-wrap{position:absolute;inset:0;overflow:hidden;z-index:0;pointer-events:none;}
 #${uid}-wrap canvas{display:block;width:100%;height:100%;}
 #${uid}-grain{position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");background-size:180px 180px;mix-blend-mode:soft-light;opacity:${s.overlay.toFixed(2)};}
 </style>
@@ -531,16 +742,32 @@ function generateEmbedCode(){
 </div>
 <script>
 (function(){
+  try{
+  var wrap=document.getElementById('${uid}-wrap');
   var cv=document.getElementById('${uid}');
-  var gl=cv.getContext('webgl');
-  if(!gl)return;
+  // The background (position:absolute;inset:0 above) always fills its
+  // DIRECT parent — the element this Embed sits inside — never a bigger
+  // ancestor. That parent needs "Position: Relative" (auto-added below if
+  // missing) and a real height (e.g. min-height: 100vh); we won't guess a
+  // larger container to expand into if it doesn't have one.
+  var host=wrap.parentElement;
+  if(host){
+    if(getComputedStyle(host).position==='static')host.style.position='relative';
+    if(host.getBoundingClientRect().height<1){
+      console.warn('[BG] the Embed\\'s parent has no rendered height, so the background is invisible — give it a height (e.g. min-height: 100vh) in the Style panel.');
+    }
+  }
+  var gl=cv.getContext('webgl')||cv.getContext('experimental-webgl');
+  if(!gl){console.error('[BG] WebGL unavailable in this browser/frame — background cannot render.');return;}
   var V='attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}';
   var F='${FRAG_MINI}';
-  function sh(t,s){var x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);return x;}
+  function sh(t,src){var x=gl.createShader(t);gl.shaderSource(x,src);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS)){console.error('[BG] shader compile error:',gl.getShaderInfoLog(x));}return x;}
   var pr=gl.createProgram();
   gl.attachShader(pr,sh(gl.VERTEX_SHADER,V));
   gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,F));
-  gl.linkProgram(pr);gl.useProgram(pr);
+  gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){console.error('[BG] program link error:',gl.getProgramInfoLog(pr));return;}
+  gl.useProgram(pr);
   var b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   var l=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(l);
@@ -550,10 +777,20 @@ function generateEmbedCode(){
   gl.uniform3fv(U.c1,hx('${p[0]}'));gl.uniform3fv(U.c2,hx('${p[1]}'));gl.uniform3fv(U.c3,hx('${p[2]}'));gl.uniform3fv(U.c4,hx('${p[3]}'));gl.uniform3fv(U.sh,hx('${p[4]}'));
   gl.uniform1f(U.scale,${s.scale.toFixed(3)});gl.uniform1f(U.warp,${s.warp.toFixed(3)});gl.uniform1f(U.folds,${s.folds.toFixed(3)});gl.uniform1f(U.crease,${s.crease.toFixed(3)});gl.uniform1f(U.vig,${s.vig.toFixed(3)});gl.uniform1f(U.grain,${s.grain.toFixed(4)});
   var t0=performance.now();
-  function resize(){var d=Math.min(window.devicePixelRatio||1,2);cv.width=cv.offsetWidth*d;cv.height=cv.offsetHeight*d;gl.viewport(0,0,cv.width,cv.height);gl.uniform2f(U.res,cv.width,cv.height);}
+  function resize(){
+    var d=Math.min(window.devicePixelRatio||1,2);
+    var w=cv.offsetWidth,h=cv.offsetHeight;
+    if(!w||!h)return; // nothing to size to yet — a later observer call will retry
+    cv.width=w*d;cv.height=h*d;
+    gl.viewport(0,0,cv.width,cv.height);gl.uniform2f(U.res,cv.width,cv.height);
+  }
   window.addEventListener('resize',resize);
+  window.addEventListener('load',resize);
+  if(window.ResizeObserver){new ResizeObserver(resize).observe(wrap);}
   if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',resize);}else{resize();}
+  setTimeout(resize,300); // catches late layout shifts (fonts, page interactions)
   (function loop(now){gl.uniform1f(U.time,(now-t0)/1000*${s.speed.toFixed(4)});gl.drawArrays(gl.TRIANGLES,0,3);requestAnimationFrame(loop);})(performance.now());
+  }catch(e){console.error('[BG] failed to start:',e);}
 })();
 <\/script>`;
 }
@@ -561,15 +798,18 @@ function generateEmbedCode(){
 // ── Copy helper — uses the visible textarea for broadest compatibility ────────
 function copyToClipboard(){
   const ta=document.getElementById('code-box');
-  ta.select();ta.setSelectionRange(0,99999);
+  ta.focus();ta.select();ta.setSelectionRange(0,99999);
+  const fallback=()=>{try{document.execCommand('copy');}catch(e){}};
   if(navigator.clipboard && navigator.clipboard.writeText){
-    return navigator.clipboard.writeText(ta.value).catch(()=>{
-      // clipboard API blocked (e.g. iframe) — fall through to execCommand
-      try{document.execCommand('copy');}catch(e){}
-      return Promise.resolve();
-    });
+    // A blocked/pending permission prompt can leave this promise hanging
+    // forever (never resolving or rejecting) — race it against a timeout
+    // so the execCommand fallback (and the toast) always fires.
+    return Promise.race([
+      navigator.clipboard.writeText(ta.value),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error('clipboard timeout')),700)),
+    ]).catch(fallback);
   }
-  try{document.execCommand('copy');}catch(e){}
+  fallback();
   return Promise.resolve();
 }
 
