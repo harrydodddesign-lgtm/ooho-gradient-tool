@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Folded Satin Gradient v3</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;}
+  .stage{position:fixed;inset:0;}
+  #gradient{display:block;width:100%;height:100%;}
+  #grain{
+    position:absolute;inset:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size:180px 180px;mix-blend-mode:soft-light;opacity:0.22;
+  }
+  .panel{position:fixed;top:18px;right:18px;width:236px;z-index:20;
+    background:rgba(0,0,0,.42);backdrop-filter:blur(12px);border-radius:16px;padding:16px;color:#fff;font-size:12px;}
+  .panel h3{margin:0 0 12px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;opacity:.85;}
+  .row{margin-bottom:11px;}
+  .row label{display:flex;justify-content:space-between;margin-bottom:5px;opacity:.85;}
+  .row input[type=range]{width:100%;accent-color:#fff;}
+  .btns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;}
+  .btns button{flex:1;border:0;cursor:pointer;padding:7px 0;border-radius:9px;font-size:11px;font-weight:600;color:#fff;background:rgba(255,255,255,.13);transition:background .15s;}
+  .btns button:hover{background:rgba(255,255,255,.25);}
+  .btns button.active{background:#fff;color:#111;}
+  .lbl{opacity:.55;font-size:10px;letter-spacing:.06em;text-transform:uppercase;margin:10px 0 6px;}
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="gradient"></canvas>
+  <div id="grain"></div>
+</div>
+
+<div class="panel">
+  <h3>Satin settings</h3>
+  <div class="lbl">Palette</div>
+  <div class="btns" id="palettes">
+    <button data-p="0">Pastel</button>
+    <button data-p="1">Bloom</button>
+    <button data-p="2" class="active">Velvet</button>
+  </div>
+  <div class="lbl">Mood</div>
+  <div class="btns" id="moods">
+    <button data-m="subtle">Subtle</button>
+    <button data-m="velvet" class="active">Velvet</button>
+    <button data-m="intense">Intense</button>
+  </div>
+  <div class="lbl" style="margin-top:14px">Fine tune</div>
+  <div class="row"><label>Speed <span id="vSpeed"></span></label><input type="range" id="speed" min="0" max="0.15" step="0.005"></div>
+  <div class="row"><label>Scale (lower = bigger) <span id="vScale"></span></label><input type="range" id="scale" min="0.08" max="1.4" step="0.01"></div>
+  <div class="row"><label>Warp (flow) <span id="vWarp"></span></label><input type="range" id="warp" min="0.5" max="4.0" step="0.05"></div>
+  <div class="row"><label>Folds (creases) <span id="vFolds"></span></label><input type="range" id="folds" min="0.6" max="4.5" step="0.05"></div>
+  <div class="row"><label>Crease depth <span id="vCrease"></span></label><input type="range" id="crease" min="0.05" max="0.7" step="0.01"></div>
+  <div class="row"><label>Vignette <span id="vVig"></span></label><input type="range" id="vig" min="0" max="0.9" step="0.02"></div>
+  <div class="row"><label>Grain (shader) <span id="vGrain"></span></label><input type="range" id="grain" min="0" max="0.25" step="0.005"></div>
+  <div class="row"><label>Overlay grain <span id="vOverlay"></span></label><input type="range" id="overlay" min="0" max="0.5" step="0.01"></div>
+</div>
+
+<script>
+// each palette: [c1 deep, c2 mid/pink, c3 light, c4 accent, shadow(crease colour)]
+const PRESETS = [
+  ['#bcc8ec','#f2f5fc','#a9d9e2','#c3ccef','#3a4a55'], // Pastel
+  ['#2a1426','#e07bb8','#e8c6e6','#5a52c9','#160a16'], // Bloom
+  ['#3a0f2a','#d96fae','#e8c4e2','#5546b8','#23260f'], // Velvet (matches reference)
+];
+const MOODS = {
+  subtle:  {speed:0.03, scale:0.55, warp:1.6, folds:1.6, crease:0.30, vig:0.40, grain:0.05, overlay:0.16},
+  velvet:  {speed:0.025,scale:0.42, warp:2.2, folds:2.2, crease:0.42, vig:0.70, grain:0.12, overlay:0.24},
+  intense: {speed:0.10, scale:0.95, warp:3.6, folds:3.4, crease:0.35, vig:0.30, grain:0.08, overlay:0.22},
+};
+
+const canvas=document.getElementById('gradient');
+const grainEl=document.getElementById('grain');
+const gl=canvas.getContext('webgl');
+
+const VERT='attribute vec2 a_pos;void main(){gl_Position=vec4(a_pos,0.0,1.0);}';
+const FRAG=`
+precision highp float;
+uniform float u_time,u_scale,u_warp,u_folds,u_crease,u_vig,u_grain;
+uniform vec2 u_resolution;
+uniform vec3 u_c1,u_c2,u_c3,u_c4,u_shadow;
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec2 mod289(vec2 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec3 permute(vec3 x){return mod289(((x*34.0)+1.0)*x);}
+float snoise(vec2 v){
+  const vec4 C=vec4(0.211324865405187,0.366025403784439,-0.577350269189626,0.024390243902439);
+  vec2 i=floor(v+dot(v,C.yy));vec2 x0=v-i+dot(i,C.xx);
+  vec2 i1=(x0.x>x0.y)?vec2(1.0,0.0):vec2(0.0,1.0);
+  vec4 x12=x0.xyxy+C.xxzz;x12.xy-=i1;i=mod289(i);
+  vec3 p=permute(permute(i.y+vec3(0.0,i1.y,1.0))+i.x+vec3(0.0,i1.x,1.0));
+  vec3 m=max(0.5-vec3(dot(x0,x0),dot(x12.xy,x12.xy),dot(x12.zw,x12.zw)),0.0);
+  m=m*m;m=m*m;vec3 x=2.0*fract(p*C.www)-1.0;vec3 h=abs(x)-0.5;
+  vec3 ox=floor(x+0.5);vec3 a0=x-ox;
+  m*=1.79284291400159-0.85373472095314*(a0*a0+h*h);
+  vec3 g;g.x=a0.x*x0.x+h.x*x0.y;g.yz=a0.yz*x12.xz+h.yz*x12.yw;
+  return 130.0*dot(m,g);
+}
+// low-octave fbm -> big smooth shapes, soft focus
+float fbm(vec2 p){float v=0.0,a=0.6;for(int i=0;i<3;i++){v+=a*snoise(p);p*=1.9;a*=0.5;}return v;}
+void main(){
+  vec2 uv=gl_FragCoord.xy/u_resolution.xy;
+  vec2 p=(uv-0.5);p.x*=u_resolution.x/u_resolution.y;
+  p*=u_scale;float t=u_time;
+  // gentle domain warp = slow flow
+  vec2 q=vec2(fbm(p+0.10*t),fbm(p+vec2(2.3,7.1)-0.10*t));
+  vec2 r=vec2(fbm(p+u_warp*q+0.07*t),fbm(p+u_warp*q+vec2(5.2,1.3)-0.07*t));
+  float base=fbm(p+u_warp*r);
+  // FOLD the smooth field into satin ribbons
+  float ribbon=sin(base*3.14159*u_folds + length(q)*1.5 + t*0.25);
+  float val=0.5+0.5*ribbon;                 // surface lightness 0..1
+  // colour ramp across the surface
+  vec3 col=mix(u_c1,u_c2,smoothstep(0.0,0.55,val));
+  col=mix(col,u_c3,smoothstep(0.45,1.0,val));
+  col=mix(col,u_c4,clamp(length(r)*0.7,0.0,1.0));   // indigo accent
+  // dark coloured crease where the ribbon folds (ribbon near 0)
+  float seam=smoothstep(0.0,u_crease,abs(ribbon));
+  col=mix(u_shadow,col,seam);
+  // vignette
+  float d=length(uv-0.5)*1.35;
+  col*=mix(1.0,smoothstep(1.25,0.15,d),u_vig);
+  // grain
+  float gn=fract(sin(dot(gl_FragCoord.xy+u_time,vec2(12.9898,78.233)))*43758.5453);
+  col+=(gn-0.5)*u_grain;
+  gl_FragColor=vec4(col,1.0);
+}`;
+
+function compile(t,s){var sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(sh));return sh;}
+const prog=gl.createProgram();
+gl.attachShader(prog,compile(gl.VERTEX_SHADER,VERT));
+gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,FRAG));
+gl.linkProgram(prog);gl.useProgram(prog);
+const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(prog,'a_pos');gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U={};['time','resolution','scale','warp','folds','crease','vig','grain','c1','c2','c3','c4','shadow']
+  .forEach(n=>U[n]=gl.getUniformLocation(prog,'u_'+n));
+const hex=h=>{const n=parseInt(h.slice(1),16);return [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255];};
+
+let state={palette:2, speed:0.025, scale:0.42, warp:2.2, folds:2.2, crease:0.42, vig:0.70, grain:0.12, overlay:0.24};
+
+function applyPalette(){const p=PRESETS[state.palette];
+  gl.uniform3fv(U.c1,hex(p[0]));gl.uniform3fv(U.c2,hex(p[1]));gl.uniform3fv(U.c3,hex(p[2]));
+  gl.uniform3fv(U.c4,hex(p[3]));gl.uniform3fv(U.shadow,hex(p[4]));}
+function syncUI(){
+  for(const k of ['speed','scale','warp','folds','crease','vig','grain','overlay'])
+    document.getElementById(k).value=state[k];
+  vSpeed.textContent=(+state.speed).toFixed(3);vScale.textContent=(+state.scale).toFixed(2);
+  vWarp.textContent=(+state.warp).toFixed(2);vFolds.textContent=(+state.folds).toFixed(2);
+  vCrease.textContent=(+state.crease).toFixed(2);vVig.textContent=(+state.vig).toFixed(2);
+  vGrain.textContent=(+state.grain).toFixed(3);vOverlay.textContent=(+state.overlay).toFixed(2);
+  grainEl.style.opacity=state.overlay;
+}
+function pushUniforms(){gl.uniform1f(U.scale,state.scale);gl.uniform1f(U.warp,state.warp);
+  gl.uniform1f(U.folds,state.folds);gl.uniform1f(U.crease,state.crease);
+  gl.uniform1f(U.vig,state.vig);gl.uniform1f(U.grain,state.grain);}
+
+['speed','scale','warp','folds','crease','vig','grain','overlay'].forEach(id=>{
+  document.getElementById(id).addEventListener('input',e=>{state[id]=parseFloat(e.target.value);syncUI();pushUniforms();});
+});
+document.querySelectorAll('#palettes button').forEach(btn=>btn.onclick=()=>{
+  document.querySelector('#palettes .active').classList.remove('active');btn.classList.add('active');
+  state.palette=+btn.dataset.p;applyPalette();});
+document.querySelectorAll('#moods button').forEach(btn=>btn.onclick=()=>{
+  document.querySelector('#moods .active').classList.remove('active');btn.classList.add('active');
+  Object.assign(state,MOODS[btn.dataset.m]);syncUI();pushUniforms();});
+
+function resize(){const dpr=Math.min(window.devicePixelRatio||1,2);
+  canvas.width=innerWidth*dpr;canvas.height=innerHeight*dpr;
+  gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(U.resolution,canvas.width,canvas.height);}
+addEventListener('resize',resize);
+
+applyPalette();syncUI();pushUniforms();resize();
+const start=performance.now();
+(function loop(now){gl.uniform1f(U.time,(now-start)/1000*state.speed);
+  gl.drawArrays(gl.TRIANGLES,0,3);requestAnimationFrame(loop);})(performance.now());
+</script>
+</body>
+</html>

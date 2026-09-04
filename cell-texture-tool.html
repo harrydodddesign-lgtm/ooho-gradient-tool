@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ooho — Cell Texture Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  /* Theme tokens — --fg-rgb backs every rgba(var(--fg-rgb),X) ink/glow/border
+     in the file so the whole UI inverts cleanly; --bg backs both the page
+     background and "text sitting on an inverted --fg pill" (the active
+     shape button, primary button), since those two are always the same
+     colour by design. Toggled via [data-theme] on <html> in JS. */
+  :root{--bg:#111111;--fg:#FDFDFD;--fg-rgb:253,253,253;}
+  html[data-theme="light"]{--bg:#EFEFEF;--fg:#111111;--fg-rgb:17,17,17;}
+  html,body{
+    height:100%;overflow:hidden;background:var(--bg);
+    font-family:'JetBrains Mono',ui-monospace,monospace;
+    -webkit-font-smoothing:antialiased;
+  }
+  #workspace{position:fixed;inset:0;}
+  .stage{
+    position:absolute;
+    border:1px solid var(--fg);
+    cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;
+  }
+  .stage.dragging{cursor:grabbing;}
+  /* Clipping lives on this inner wrapper, not .stage itself — the resize
+     handles are positioned straddling the border, outside the canvas
+     bounds, and would get cut off if .stage (their own parent) clipped
+     overflow. */
+  .stage-clip{position:absolute;inset:0;overflow:hidden;}
+  #cv{display:block;width:100%;height:100%;}
+  #grain-overlay{
+    position:absolute;inset:0;pointer-events:none;
+    mix-blend-mode:soft-light;opacity:0.2;
+  }
+  .resize-handle{
+    position:absolute;width:7px;height:7px;
+    background:var(--fg);
+    z-index:5;
+  }
+  .resize-handle[data-corner="nw"]{top:-4px;left:-4px;cursor:nwse-resize;}
+  .resize-handle[data-corner="ne"]{top:-4px;right:-4px;cursor:nesw-resize;}
+  .resize-handle[data-corner="sw"]{bottom:-4px;left:-4px;cursor:nesw-resize;}
+  .resize-handle[data-corner="se"]{bottom:-4px;right:-4px;cursor:nwse-resize;}
+
+  @keyframes panelIn{
+    from{opacity:0;transform:translateY(-10px) scale(.98);}
+    to{opacity:1;transform:translateY(0) scale(1);}
+  }
+  /* Cell shape, Colors, Regenerate and Export all sit directly on the
+     workspace — no card, no drawer/handle, fixed in place at bottom-left. */
+  .hud-static{
+    position:fixed;left:20px;top:50%;transform:translateY(-50%);z-index:20;
+    width:172px;max-height:calc(100vh - 40px);overflow-y:auto;
+    color:var(--fg);
+    display:flex;flex-direction:column;
+    /* No background box behind this — it sits directly on whatever the
+       canvas is showing. A soft white bloom (CRT-terminal style) keeps
+       the text readable instead of a dark drop-shadow. */
+    text-shadow:0 0 6px rgba(var(--fg-rgb),.4),0 0 16px rgba(var(--fg-rgb),.2);
+  }
+  .hud-static .shape-btn,.hud-static .color-row input[type=color]{
+    box-shadow:0 0 8px rgba(var(--fg-rgb),.2);
+  }
+  .hud-static::-webkit-scrollbar{width:4px;}
+  .hud-static::-webkit-scrollbar-thumb{background:rgba(var(--fg-rgb),.18);}
+  .hud-static{scrollbar-width:thin;scrollbar-color:rgba(var(--fg-rgb),.18) transparent;}
+
+  .panel{
+    width:272px;
+    max-height:calc(100vh - 40px);overflow-y:auto;
+    background:var(--bg);
+    border:1px solid rgba(var(--fg-rgb),.18);
+    padding:22px 20px;
+    color:var(--fg);
+    animation:panelIn .55s cubic-bezier(.16,1,.3,1);
+  }
+  .panel::-webkit-scrollbar{width:4px;}
+  .panel::-webkit-scrollbar-thumb{background:rgba(var(--fg-rgb),.18);}
+  .panel{scrollbar-width:thin;scrollbar-color:rgba(var(--fg-rgb),.18) transparent;}
+
+  .section-label{
+    font-weight:400;
+    font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;
+    color:rgba(var(--fg-rgb),.4);
+    margin:0 0 10px;padding-left:10px;position:relative;
+  }
+  .section-label::before{
+    content:'';position:absolute;left:0;top:2px;width:4px;height:4px;
+    background:rgba(var(--fg-rgb),.5);
+  }
+
+  .shape-preview-wrap{
+    display:flex;align-items:center;justify-content:center;
+    height:52px;margin-bottom:8px;
+  }
+  .shape-desc{
+    font-size:8.5px;font-weight:300;letter-spacing:.02em;
+    color:rgba(var(--fg-rgb),.55);line-height:1.45;
+    padding:0 1px;margin-bottom:14px;
+    min-height:44px;
+  }
+  .shape-list{display:flex;flex-direction:column;gap:6px;margin-bottom:20px;}
+  .shape-item{display:flex;flex-direction:column;gap:3px;}
+  .shape-btn{
+    border:1px solid rgba(var(--fg-rgb),.18);
+    padding:7px 10px;cursor:pointer;background:transparent;text-align:left;
+    font-size:10.5px;font-weight:400;letter-spacing:.08em;text-transform:uppercase;
+    color:rgba(var(--fg-rgb),.6);
+    transition:border-color .15s ease,background .15s ease,color .15s ease,box-shadow .15s ease;
+  }
+  .shape-btn:hover{border-color:rgba(var(--fg-rgb),.4);color:var(--fg);}
+  .shape-item.active .shape-btn{
+    background:var(--fg);color:var(--bg);border-color:var(--fg);
+    box-shadow:0 0 14px rgba(var(--fg-rgb),.35);
+  }
+
+  .color-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+  .color-row label{
+    font-size:10.5px;font-weight:400;letter-spacing:.08em;text-transform:uppercase;
+    color:rgba(var(--fg-rgb),.55);
+  }
+  .color-row input[type=color]{
+    -webkit-appearance:none;appearance:none;
+    width:26px;height:26px;border:1px solid rgba(var(--fg-rgb),.3);
+    cursor:pointer;background:none;padding:0;
+    transition:box-shadow .15s ease,border-color .15s ease;
+  }
+  .color-row input[type=color]:hover{border-color:var(--fg);box-shadow:0 0 10px rgba(var(--fg-rgb),.3);}
+  .color-row input[type=color]::-webkit-color-swatch-wrapper{padding:2px;}
+  .color-row input[type=color]::-webkit-color-swatch{border:none;}
+
+  .divider{height:1px;background:rgba(var(--fg-rgb),.15);margin:18px 0;position:relative;}
+
+  /* ── Bottom dial panel ──────────────────────────────────────────────── */
+  /* Static like the rest of the HUD — no handle, no collapse. */
+  .panel-wrap-bottom{
+    position:fixed;top:50%;right:20px;left:auto;bottom:auto;z-index:20;
+    transform:translateY(-50%);
+  }
+  .panel-bottom{
+    width:auto;max-height:none;overflow:visible;
+    display:flex;flex-direction:column;align-items:center;
+    padding:16px 28px 20px;
+    /* Free of the .panel card entirely — no border, no background, sits
+       directly on the workspace like the rest of the HUD. A soft white
+       bloom keeps the labels/values readable, CRT-terminal style. */
+    border:none;background:none;
+    text-shadow:0 0 6px rgba(var(--fg-rgb),.4),0 0 16px rgba(var(--fg-rgb),.2);
+  }
+  .panel-bottom .section-label{align-self:flex-start;}
+  .dial-row{display:flex;flex-direction:column;gap:22px;}
+  /* text-shadow only affects the value text, not the tick-mark <line>
+     strokes — a drop-shadow filter on the whole SVG haloes both. */
+  .dial-item svg{filter:drop-shadow(0 0 4px rgba(var(--fg-rgb),.3));}
+  .dial-item{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;}
+  .dial-item.active{cursor:grabbing;}
+  .dial-value{
+    font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:400;
+    fill:rgba(var(--fg-rgb),.85);font-variant-numeric:tabular-nums;
+    transition:text-shadow .15s ease;
+  }
+  .dial-item.active .dial-value{text-shadow:0 0 8px rgba(var(--fg-rgb),.85);}
+  .dial-label{
+    font-size:9px;font-weight:400;letter-spacing:.06em;text-transform:uppercase;
+    color:rgba(var(--fg-rgb),.5);white-space:nowrap;
+  }
+  .divider::before,.divider::after{
+    content:'';position:absolute;top:-1.5px;width:4px;height:4px;background:rgba(var(--fg-rgb),.4);
+  }
+  .divider::before{left:0;}
+  .divider::after{right:0;}
+
+  .btn-primary{
+    width:100%;border:1px solid var(--fg);cursor:pointer;padding:10px 0;
+    font-size:10.5px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--bg);background:var(--fg);
+    transition:box-shadow .18s ease,transform .12s ease;
+    margin-bottom:6px;
+  }
+  .btn-primary:hover{box-shadow:0 0 16px rgba(var(--fg-rgb),.45);}
+  .btn-primary:active{transform:scale(.98);}
+
+  .btn-secondary{
+    width:100%;border:1px solid rgba(var(--fg-rgb),.25);cursor:pointer;padding:9px 0;
+    font-size:10.5px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;
+    color:rgba(var(--fg-rgb),.7);background:transparent;
+    transition:border-color .18s ease,color .18s ease,box-shadow .18s ease,transform .12s ease;
+    margin-bottom:6px;
+  }
+  .btn-secondary:last-child{margin-bottom:0;}
+  .btn-secondary:hover{border-color:var(--fg);color:var(--fg);box-shadow:0 0 12px rgba(var(--fg-rgb),.25);}
+  .btn-secondary:active{transform:scale(.98);}
+
+  .pixel-label{
+    position:absolute;top:-22px;left:0;
+    font-size:11px;font-weight:400;
+    color:rgba(var(--fg-rgb),.8);letter-spacing:.04em;
+    font-variant-numeric:tabular-nums;
+    text-shadow:0 0 8px rgba(var(--fg-rgb),.3);
+    pointer-events:none;
+  }
+
+  .theme-toggle-square{
+    position:fixed;top:20px;right:20px;z-index:30;
+    width:38px;height:38px;
+    display:flex;align-items:center;justify-content:center;
+    border:1px solid rgba(var(--fg-rgb),.25);
+    background:var(--bg);color:var(--fg);
+    font-size:16px;line-height:1;cursor:pointer;
+    transition:border-color .18s ease,box-shadow .18s ease;
+  }
+  .theme-toggle-square:hover{border-color:var(--fg);box-shadow:0 0 12px rgba(var(--fg-rgb),.3);}
+
+  .footer-link{
+    position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:20;
+    display:flex;align-items:center;gap:8px;
+    color:rgba(var(--fg-rgb),.6);text-decoration:none;
+    font-size:10.5px;font-weight:400;letter-spacing:.1em;text-transform:uppercase;
+    text-shadow:0 0 6px rgba(var(--fg-rgb),.3);
+    transition:color .15s ease;
+  }
+  .footer-link:hover{color:var(--fg);}
+  .footer-link svg{width:15px;height:15px;fill:currentColor;}
+
+</style>
+</head>
+<body>
+<div id="workspace">
+  <div class="stage" id="stage">
+    <div class="stage-clip">
+      <canvas id="cv"></canvas>
+      <div id="grain-overlay"></div>
+    </div>
+    <div class="resize-handle" data-corner="nw"></div>
+    <div class="resize-handle" data-corner="ne"></div>
+    <div class="resize-handle" data-corner="sw"></div>
+    <div class="resize-handle" data-corner="se"></div>
+    <div class="pixel-label" id="pixel-label"></div>
+  </div>
+</div>
+
+<button class="theme-toggle-square" id="theme-toggle" title="Toggle theme">☾</button>
+
+<a class="footer-link" href="https://www.linkedin.com/in/harry-dodd-irwin-4aa789178/" target="_blank" rel="noopener noreferrer">
+  <span>Work with me</span>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.446-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+</a>
+
+<div class="hud-static" id="hud-static">
+  <div class="shape-preview-wrap">
+    <svg id="shape-preview" viewBox="0 0 64 40" width="64" height="40"><path id="shape-preview-path" stroke="var(--fg)" fill="none"/></svg>
+  </div>
+  <div class="shape-desc" id="shape-desc"></div>
+  <div class="shape-list" id="shape-list"></div>
+
+  <div class="section-label">Colors</div>
+  <div class="color-row"><label>Background</label><input type="color" id="c-a"></div>
+  <div class="color-row"><label>Foreground</label><input type="color" id="c-bg"></div>
+  <div class="color-row"><label>Edge / rim</label><input type="color" id="c-edge"></div>
+
+  <button class="btn-secondary" id="btn-regen">Regenerate</button>
+
+  <div class="divider"></div>
+
+  <button class="btn-primary" id="btn-export-png">Export PNG</button>
+</div>
+
+<div class="panel-wrap-bottom" id="panel-wrap-bottom">
+<div class="panel panel-bottom">
+  <div class="dial-row" id="dial-row"></div>
+</div>
+</div>
+
+<script>
+// ── Cell shape presets ──────────────────────────────────────────────────────────
+// elongMin/Max stretch the blob into a rod along its own rotated axis.
+// bendAmp/Freq curve that rod along its length (a single low-frequency
+// bend reads as a comma/curve; several cycles read as a wavy tube). Each
+// blob picks its own value inside the [min,max] range via a per-cell hash,
+// so "Pleomorphic" is just wide ranges shared by the same mechanism.
+// radiusMul compensates for elongation: a stretched blob physically reaches
+// much further along its long axis than a round one at the same radius, so
+// without this a "Bacillus" population overlaps far more than a "Coccus"
+// one at identical Blob-radius/Spawn-rate settings — it shrinks the base
+// radius for longer shapes so their visual reach stays comparable.
+const SHAPES = {
+  coccus:        {elongMin:1.0, elongMax:1.05, bendAmpMin:0,    bendAmpMax:0,    bendFreqMin:0,   bendFreqMax:0,   radiusMul:1.0},
+  coccobacillus: {elongMin:1.2, elongMax:1.5,  bendAmpMin:0,    bendAmpMax:0,    bendFreqMin:0,   bendFreqMax:0,   radiusMul:0.85},
+  bacillus:      {elongMin:1.8, elongMax:2.6,  bendAmpMin:0,    bendAmpMax:0,    bendFreqMin:0,   bendFreqMax:0,   radiusMul:0.58},
+  vibrio:        {elongMin:1.8, elongMax:2.4,  bendAmpMin:0.15, bendAmpMax:0.25, bendFreqMin:1.6, bendFreqMax:1.6, radiusMul:0.62},
+  spirillum:     {elongMin:2.2, elongMax:3.0,  bendAmpMin:0.18, bendAmpMax:0.26, bendFreqMin:3.5, bendFreqMax:4.5, radiusMul:0.55},
+  spirochete:    {elongMin:2.4, elongMax:3.2,  bendAmpMin:0.14, bendAmpMax:0.20, bendFreqMin:6.5, bendFreqMax:8.5, radiusMul:0.5},
+  pleomorphic:   {elongMin:1.0, elongMax:2.8,  bendAmpMin:0,    bendAmpMax:0.25, bendFreqMin:2.0, bendFreqMax:8.0, radiusMul:0.75},
+};
+
+// Small line-art previews — a single stroked path per shape, echoing the
+// same silhouette the shader actually draws (round-capped line = capsule).
+const SHAPE_ICONS = {
+  coccus: {
+    label:'Coccus',
+    bio:'Spherical, 0.5–2 μm across — the lowest surface-to-volume ratio of any bacterial form, which slows nutrient uptake but resists drying and osmotic shock well. Staphylococcus (clusters), Streptococcus (chains) and Neisseria (pairs) are cocci. Generation time as low as 20–30 min in rich media.',
+    d:'M22,20 A10,10 0 1,0 42,20 A10,10 0 1,0 22,20',w:1.5},
+  coccobacillus: {
+    label:'Coccobacillus',
+    bio:'Short oval rods, ~0.5–1.5 μm, midway between coccus and bacillus. Common in the respiratory tract — Haemophilus influenzae, Acinetobacter and Brucella all take this form, many as opportunistic pathogens with generation times of 1–3 hours in the host.',
+    d:'M24,12 L36,12 A8,8 0 0 1 36,28 L24,28 A8,8 0 0 1 24,12 Z',w:1.5},
+  bacillus: {
+    label:'Bacillus',
+    bio:'Elongated rods, 1–10 μm long, with more surface area for nutrient exchange and flagellar motility than a coccus. E. coli divides every ~20 min under ideal conditions; Bacillus and Clostridium species form endospores that survive heat and drought for decades.',
+    d:'M20,11 L44,11 A9,9 0 0 1 44,29 L20,29 A9,9 0 0 1 20,11 Z',w:1.5},
+  vibrio: {
+    label:'Vibrio',
+    bio:'Curved, comma-shaped rods driven by a single polar flagellum — among the fastest swimming bacteria, up to 60 μm/s. Vibrio cholerae lives in warm estuarine water and can divide in as little as 10 minutes, fueling explosive cholera outbreaks.',
+    d:'M12,28 Q32,4 52,14',w:1.5},
+  spirillum: {
+    label:'Spirillum',
+    bio:'Rigid helical rods, several full turns, propelled by flagellar tufts at both poles (amphitrichous). Mostly aerobic, found in stagnant fresh water; some, like magnetotactic species, use internal magnetite crystals to navigate along magnetic field lines.',
+    d:'M6,20 Q14,6 22,20 T38,20 T54,20',w:1.5},
+  spirochete: {
+    label:'Spirochete',
+    bio:'Slender, tightly coiled spirals that corkscrew through tissue and mucus using internal endoflagella wound inside the cell body. Includes Treponema pallidum (syphilis) and Borrelia burgdorferi (Lyme disease) — slow growers, some dividing only every 18–30 hours.',
+    d:'M4,20 Q8,10 12,20 T20,20 T28,20 T36,20 T44,20 T52,20 T60,20',w:1.5},
+  pleomorphic: {
+    label:'Pleomorphic',
+    bio:'No fixed shape — form shifts with growth stage and environment. Mycoplasma, lacking a cell wall entirely, are among the smallest known free-living cells (~0.2 μm) and among the most osmotically fragile; Rickettsia and Corynebacterium are similarly shape-variable.',
+    d:'M14,24 Q9,14 20,9 Q35,3 45,13 Q56,22 41,29 Q24,33 14,24 Z',w:1.5},
+};
+
+// ── WebGL setup ───────────────────────────────────────────────────────────────
+const canvas = document.getElementById('cv');
+const grainEl = document.getElementById('grain-overlay');
+// SVG feTurbulence rendered through background-image doesn't reliably
+// composite via mix-blend-mode in every browser (filter output isn't
+// always treated as ordinary raster content for blending) — a
+// canvas-drawn noise tile is plain pixel data and blends correctly.
+// Gaussian (Box-Muller) rather than flat uniform random: real photographic
+// grain clusters softly around mid-gray instead of scattering evenly
+// across the full 0-255 range, so uniform noise reads as harsh digital
+// static while this reads as a soft speckle.
+function makeGrainTile(px){
+  const c=document.createElement('canvas');c.width=px;c.height=px;
+  const cx=c.getContext('2d');
+  const id=cx.createImageData(px,px);
+  for(let i=0;i<id.data.length;i+=4){
+    const u=Math.random()||1e-6,v=Math.random();
+    const g=Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+    const val=Math.max(0,Math.min(255,(128+g*26)|0));
+    id.data[i]=val;id.data[i+1]=val;id.data[i+2]=val;id.data[i+3]=255;
+  }
+  cx.putImageData(id,0,0);
+  return c;
+}
+(function(){
+  // Bitmap generated at device-pixel density (not just 1x CSS pixels) so
+  // the speckle stays crisp instead of getting blurred/blocky when the
+  // browser upscales it for a retina screen.
+  const dpr=Math.min(window.devicePixelRatio||1,2),cssSize=128;
+  const nc=makeGrainTile(Math.round(cssSize*dpr));
+  grainEl.style.backgroundImage=`url(${nc.toDataURL()})`;
+  grainEl.style.backgroundSize=cssSize+'px '+cssSize+'px';
+})();
+// preserveDrawingBuffer is required here: this canvas draws once per
+// change (no requestAnimationFrame loop), and without it the browser is
+// free to clear the buffer after compositing a frame, leaving the canvas
+// blank on the next paint even though nothing re-triggered a redraw.
+const gl = canvas.getContext('webgl',{preserveDrawingBuffer:true});
+
+const VERT = 'attribute vec2 a_pos;void main(){gl_Position=vec4(a_pos,0.0,1.0);}';
+const FRAG = `
+precision highp float;
+uniform vec2 u_resolution,u_seed;
+uniform float u_cellScale,u_spawn,u_radius,u_radiusVar,u_connect,u_edgeWidth;
+uniform float u_elongMin,u_elongMax,u_bendAmpMin,u_bendAmpMax,u_bendFreqMin,u_bendFreqMax;
+uniform vec3 u_bg,u_cell,u_edgeCol;
+
+vec2 hash2(vec2 p){
+  p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)))+u_seed;
+  return fract(sin(p)*43758.5453);
+}
+float hash1(vec2 p){
+  return fract(sin(dot(p+u_seed,vec2(41.3,289.1)))*43758.5453);
+}
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  float a=hash1(i),b=hash1(i+vec2(1.0,0.0)),c=hash1(i+vec2(0.0,1.0)),d=hash1(i+vec2(1.0,1.0));
+  vec2 u=f*f*(3.0-2.0*f);
+  return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+}
+float smin(float a,float b,float k){
+  float h=clamp(0.5+0.5*(b-a)/max(k,0.0001),0.0,1.0);
+  return mix(b,a,h)-k*h*(1.0-h);
+}
+void main(){
+  vec2 uv=gl_FragCoord.xy/u_resolution.xy;
+  vec2 p=(uv-0.5);p.x*=u_resolution.x/u_resolution.y;
+  vec2 cp=p*u_cellScale;
+  vec2 ip=floor(cp);
+
+  // Metaball field: each occupied grid cell spawns one blob whose silhouette
+  // is a rotated, elongated capsule optionally bent along its own length
+  // into a curve or wave (comma-shaped Vibrio, wavy Spirillum/Spirochete) —
+  // the bend is applied to the local frame before the capsule is squashed
+  // into its final aspect ratio, so it reads as one continuous bent rod
+  // rather than a rippled disc edge. A 5x5 neighborhood gives enough
+  // headroom for jittered centers + radius to never miss a contributing
+  // blob. u_connect blends overlapping blobs into one smooth silhouette
+  // (0 = crisp seams, higher = melted union).
+  float field=10.0;
+  for(int y=-2;y<=2;y++){
+    for(int x=-2;x<=2;x++){
+      vec2 cell=ip+vec2(float(x),float(y));
+      float pres=hash1(cell*1.0+3.3);
+      if(pres<u_spawn){
+        vec2 o=hash2(cell);
+        vec2 k=cell+o*0.8+0.1;
+        vec2 v=cp-k;
+        float rot=hash1(cell*6.1+8.0)*6.2832;
+        float ca=cos(rot), sa=sin(rot);
+        vec2 vl=vec2(ca*v.x+sa*v.y,-sa*v.x+ca*v.y);
+        float rv=hash1(cell*5.3+4.0);
+        float rr=u_radius*(1.0+(rv-0.5)*2.0*u_radiusVar);
+        float elong=mix(u_elongMin,u_elongMax,hash1(cell*9.3+2.0));
+        // Bend amplitude is capped to this blob's OWN radius: radius
+        // variance can shrink a blob close to zero, and a fixed bend
+        // amount (independent of size) would then swamp a tiny blob,
+        // folding it into a self-intersecting star/kite artifact instead
+        // of a small clean shape.
+        float bendAmp=min(mix(u_bendAmpMin,u_bendAmpMax,hash1(cell*4.4+6.0)),rr*0.85);
+        float bendFreq=mix(u_bendFreqMin,u_bendFreqMax,hash1(cell*7.2+3.0));
+        float bendPhase=hash1(cell*2.1+1.0)*6.2832;
+        vl.y-=bendAmp*sin(vl.x*bendFreq+bendPhase);
+        vl.x/=elong;
+        float d=length(vl)-rr;
+        field=smin(field,d,u_connect);
+      }
+    }
+  }
+
+  // Hand-drawn wobble: two octaves of noise warp the boundary and jitter
+  // the line weight, so the silhouette reads as an uneven inked outline
+  // rather than a mathematically perfect metaball edge. Driven by screen
+  // position (not cp) so the wobble frequency stays constant regardless
+  // of cell scale.
+  float wob=noise(p*18.0)*0.6+noise(p*46.0+11.7)*0.4;
+  field+=(wob-0.5)*0.055;
+  float edgeWidth=u_edgeWidth*(0.65+0.7*noise(p*32.0+5.3));
+
+  float inside=1.0-smoothstep(-0.02,0.02,field);
+  float rim=1.0-smoothstep(0.0,edgeWidth,abs(field));
+
+  vec3 col=mix(u_bg,u_cell,inside);
+  col=mix(col,u_edgeCol,rim);
+
+  gl_FragColor=vec4(clamp(col,0.0,1.0),1.0);
+}`;
+
+function compileShader(t,s){
+  const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(sh));
+  return sh;
+}
+const prog=gl.createProgram();
+gl.attachShader(prog,compileShader(gl.VERTEX_SHADER,VERT));
+gl.attachShader(prog,compileShader(gl.FRAGMENT_SHADER,FRAG));
+gl.linkProgram(prog);gl.useProgram(prog);
+if(!gl.getProgramParameter(prog,gl.LINK_STATUS))console.error('LINK ERROR:',gl.getProgramInfoLog(prog));
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(prog,'a_pos');gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U={};
+['resolution','seed','cellScale','spawn','radius','radiusVar','connect','edgeWidth',
+ 'elongMin','elongMax','bendAmpMin','bendAmpMax','bendFreqMin','bendFreqMax','bg','cell','edgeCol']
+  .forEach(n=>U[n]=gl.getUniformLocation(prog,'u_'+n));
+const hex=h=>{const n=parseInt(h.slice(1),16);return[((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255];};
+
+// ── State ─────────────────────────────────────────────────────────────────────
+// colors: [foreground (gap fill), background (cell fill), edge/rim]
+// colors: [foreground (gap fill), background (cell fill), edge/rim]
+let state={
+  colors:['#B9B6DE','#0A0A0A','#E08A3C'],
+  scale:9, spawn:0.4, radius:0.5, radiusVar:0.45, connect:0.02, edge:0.03,
+  shape:'coccobacillus',
+  grain:0.2,
+  seed:[Math.random()*100,Math.random()*100],
+};
+
+function render(){
+  gl.uniform3fv(U.bg,hex(state.colors[0]));
+  gl.uniform3fv(U.cell,hex(state.colors[1]));
+  gl.uniform3fv(U.edgeCol,hex(state.colors[2]));
+  const sh=SHAPES[state.shape];
+  gl.uniform1f(U.cellScale,state.scale);
+  gl.uniform1f(U.spawn,state.spawn);
+  gl.uniform1f(U.radius,state.radius*sh.radiusMul);
+  gl.uniform1f(U.radiusVar,state.radiusVar);
+  gl.uniform1f(U.connect,state.connect);
+  gl.uniform1f(U.edgeWidth,state.edge);
+  gl.uniform1f(U.elongMin,sh.elongMin);
+  gl.uniform1f(U.elongMax,sh.elongMax);
+  gl.uniform1f(U.bendAmpMin,sh.bendAmpMin);
+  gl.uniform1f(U.bendAmpMax,sh.bendAmpMax);
+  gl.uniform1f(U.bendFreqMin,sh.bendFreqMin);
+  gl.uniform1f(U.bendFreqMax,sh.bendFreqMax);
+  gl.uniform2f(U.seed,state.seed[0],state.seed[1]);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+
+function syncUI(){
+  document.getElementById('c-bg').value=state.colors[0];
+  document.getElementById('c-a').value=state.colors[1];
+  document.getElementById('c-edge').value=state.colors[2];
+  grainEl.style.opacity=state.grain;
+  updateShapePreview();
+  updateDials();
+}
+
+// ── Cell shape list + line-art preview ─────────────────────────────────────────
+const shapeList=document.getElementById('shape-list');
+const shapePreviewPath=document.getElementById('shape-preview-path');
+const shapeDesc=document.getElementById('shape-desc');
+Object.entries(SHAPE_ICONS).forEach(([key,icon])=>{
+  const item=document.createElement('div');
+  item.className='shape-item';item.dataset.key=key;
+  const btn=document.createElement('button');
+  btn.className='shape-btn';
+  btn.textContent=icon.label;
+  btn.onclick=()=>{
+    state.shape=key;
+    updateShapeActive();
+    updateShapePreview();
+    render();
+  };
+  item.appendChild(btn);
+  shapeList.appendChild(item);
+});
+function updateShapeActive(){
+  [...shapeList.children].forEach(item=>item.classList.toggle('active',item.dataset.key===state.shape));
+}
+function updateShapePreview(){
+  const icon=SHAPE_ICONS[state.shape];
+  shapePreviewPath.setAttribute('d',icon.d);
+  shapePreviewPath.setAttribute('stroke-width',icon.w);
+  shapePreviewPath.setAttribute('stroke-linecap','round');
+  shapeDesc.textContent=icon.bio;
+  updateShapeActive();
+}
+
+// ── Structure dials ──────────────────────────────────────────────────────────
+// Circular tick-ring controls replacing plain sliders — the fraction of the
+// ring lit clockwise (from lower-left, up over the top, to lower-right)
+// shows the value's position in [min,max], like an analog gauge. There's no
+// natural "angle to grab" on a mouse/touch pointer the way a physical knob
+// has, so dragging vertically (up = increase, down = decrease) is the
+// standard, reliable interaction for an on-screen dial.
+const DIALS=[
+  {key:'scale',     label:'Cell scale',      min:5,    max:22,   dec:1},
+  {key:'spawn',     label:'Spawn rate',      min:0.1,  max:1,    dec:2},
+  {key:'radius',    label:'Blob radius',     min:0.2,  max:0.8,  dec:2},
+  {key:'radiusVar', label:'Radius variance', min:0,    max:1,    dec:2},
+  {key:'connect',   label:'Connect',         min:0,    max:0.35, dec:2},
+  {key:'edge',      label:'Edge width',      min:0.02, max:0.4,  dec:2},
+  {key:'grain',     label:'Grain',           min:0,    max:0.5,  dec:2},
+];
+const DIAL_TICKS=36,DIAL_R1=22,DIAL_R2=28,DIAL_CX=36,DIAL_CY=36;
+const SVG_NS='http://www.w3.org/2000/svg';
+const dialRow=document.getElementById('dial-row');
+const dialEls={};
+function polarPt(r,angleDeg){
+  const rad=(angleDeg-90)*Math.PI/180;
+  return[DIAL_CX+r*Math.cos(rad),DIAL_CY+r*Math.sin(rad)];
+}
+DIALS.forEach(d=>{
+  const item=document.createElement('div');
+  item.className='dial-item';item.dataset.key=d.key;
+  const svg=document.createElementNS(SVG_NS,'svg');
+  svg.setAttribute('viewBox','0 0 72 72');svg.setAttribute('width','60');svg.setAttribute('height','60');
+  const ticks=[];
+  for(let i=0;i<DIAL_TICKS;i++){
+    const angle=-135+(i/(DIAL_TICKS-1))*270;
+    const[x1,y1]=polarPt(DIAL_R1,angle);
+    const[x2,y2]=polarPt(DIAL_R2,angle);
+    const line=document.createElementNS(SVG_NS,'line');
+    line.setAttribute('x1',x1.toFixed(2));line.setAttribute('y1',y1.toFixed(2));
+    line.setAttribute('x2',x2.toFixed(2));line.setAttribute('y2',y2.toFixed(2));
+    line.setAttribute('stroke-width','1.5');line.setAttribute('stroke-linecap','round');
+    svg.appendChild(line);
+    ticks.push(line);
+  }
+  const text=document.createElementNS(SVG_NS,'text');
+  text.setAttribute('class','dial-value');
+  text.setAttribute('x',DIAL_CX);text.setAttribute('y',DIAL_CY+4);
+  text.setAttribute('text-anchor','middle');
+  svg.appendChild(text);
+  const label=document.createElement('div');
+  label.className='dial-label';label.textContent=d.label;
+  item.appendChild(svg);item.appendChild(label);
+  dialRow.appendChild(item);
+  dialEls[d.key]={item,ticks,text};
+
+  // True rotary drag: the value tracks the pointer's ANGLE around the
+  // dial's own center (like actually turning a knob), not vertical
+  // movement. atan2(dx,-dy) puts 0deg at 12 o'clock, increasing clockwise,
+  // matching polarPt()'s convention above. Angles outside the dial's own
+  // 270deg sweep (the gap at 6 o'clock) clamp to whichever end is nearer.
+  let dragCenter=null;
+  function setFromPointer(e){
+    const dx=e.clientX-dragCenter.x, dy=e.clientY-dragCenter.y;
+    let angle=Math.atan2(dx,-dy)*180/Math.PI; // range (-180,180], 0=top
+    if(angle<-135||angle>135)angle=angle>0?135:-135;
+    const frac=(angle+135)/270;
+    state[d.key]=d.min+frac*(d.max-d.min);
+    updateDials();
+    render();
+  }
+  item.addEventListener('pointerdown',e=>{
+    const r=svg.getBoundingClientRect();
+    dragCenter={x:r.left+r.width/2,y:r.top+r.height/2};
+    item.classList.add('active');
+    item.setPointerCapture(e.pointerId);
+    setFromPointer(e);
+  });
+  item.addEventListener('pointermove',e=>{
+    if(!dragCenter)return;
+    setFromPointer(e);
+  });
+  function endDrag(){
+    dragCenter=null;
+    item.classList.remove('active');
+  }
+  item.addEventListener('pointerup',endDrag);
+  item.addEventListener('pointercancel',endDrag);
+});
+function updateDials(){
+  DIALS.forEach(d=>{
+    const val=state[d.key];
+    const frac=Math.max(0,Math.min(1,(val-d.min)/(d.max-d.min)));
+    const lit=Math.round(frac*(DIAL_TICKS-1));
+    const{ticks,text}=dialEls[d.key];
+    ticks.forEach((t,i)=>{
+      t.setAttribute('stroke',i<=lit?'var(--fg)':'rgba(var(--fg-rgb),.15)');
+    });
+    text.textContent=val.toFixed(d.dec);
+  });
+  grainEl.style.opacity=state.grain;
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+const COLOR_INPUTS=[['c-bg',0],['c-a',1],['c-edge',2]];
+COLOR_INPUTS.forEach(([id,idx])=>{
+  document.getElementById(id).addEventListener('input',e=>{
+    state.colors[idx]=e.target.value;
+    render();
+  });
+});
+function randomHex(){
+  return '#'+Math.floor(Math.random()*0x1000000).toString(16).padStart(6,'0');
+}
+const themeToggle=document.getElementById('theme-toggle');
+themeToggle.onclick=()=>{
+  const html=document.documentElement;
+  const toLight=html.dataset.theme!=='light';
+  if(toLight)html.dataset.theme='light';else html.removeAttribute('data-theme');
+  themeToggle.textContent=toLight?'☀':'☾';
+};
+const SHAPE_KEYS=Object.keys(SHAPES);
+document.getElementById('btn-regen').onclick=()=>{
+  state.seed=[Math.random()*100,Math.random()*100];
+  state.shape=SHAPE_KEYS[Math.random()*SHAPE_KEYS.length|0];
+  DIALS.forEach(d=>{state[d.key]=d.min+Math.random()*(d.max-d.min);});
+  state.colors=state.colors.map(randomHex);
+  COLOR_INPUTS.forEach(([id,idx])=>{document.getElementById(id).value=state.colors[idx];});
+  updateShapePreview();
+  updateDials();
+  render();
+};
+
+// ── Resize ────────────────────────────────────────────────────────────────────
+// Canvas now tracks the stage frame's own CSS size (set by drag/resize
+// below) rather than the window — it's a floating artboard, not a
+// fullscreen backdrop.
+const pixelLabel=document.getElementById('pixel-label');
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  canvas.width=w*dpr;canvas.height=h*dpr;
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.uniform2f(U.resolution,canvas.width,canvas.height);
+  // The on-screen frame IS the export canvas (1:1 with its device-pixel
+  // backing store) — this is exactly the resolution Export PNG writes out.
+  pixelLabel.textContent=`${canvas.width} × ${canvas.height}`;
+  render();
+}
+addEventListener('resize',resize);
+
+// ── Stage: draggable + corner-resizable floating frame ─────────────────────────
+(function(){
+  const stage=document.getElementById('stage');
+  const MIN=160;
+  const rect={
+    x:0,y:0,
+    w:Math.max(MIN,Math.min(900,innerWidth-360)),
+    h:Math.max(MIN,Math.min(650,innerHeight-160)),
+  };
+  // Centered in the viewport on load, rather than pinned to a fixed
+  // top-left offset — it's a floating artboard, so it should start in
+  // the middle of the stage it's floating over.
+  rect.x=(innerWidth-rect.w)/2;
+  rect.y=(innerHeight-rect.h)/2;
+  function apply(){
+    stage.style.left=rect.x+'px';
+    stage.style.top=rect.y+'px';
+    stage.style.width=rect.w+'px';
+    stage.style.height=rect.h+'px';
+  }
+  apply();
+
+  let drag=null;
+  stage.addEventListener('pointerdown',e=>{
+    if(e.target.classList.contains('resize-handle'))return;
+    drag={startX:e.clientX,startY:e.clientY,origX:rect.x,origY:rect.y};
+    stage.classList.add('dragging');
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove',e=>{
+    if(!drag)return;
+    rect.x=drag.origX+(e.clientX-drag.startX);
+    rect.y=drag.origY+(e.clientY-drag.startY);
+    apply();
+  });
+  function endDrag(){drag=null;stage.classList.remove('dragging');}
+  stage.addEventListener('pointerup',endDrag);
+  stage.addEventListener('pointercancel',endDrag);
+
+  document.querySelectorAll('.resize-handle').forEach(handle=>{
+    handle.addEventListener('pointerdown',e=>{
+      e.stopPropagation();
+      const corner=handle.dataset.corner;
+      // mx/my (mouse start) must not collide with rect's own x/y keys —
+      // spreading ...rect after x/y silently clobbered the mouse start
+      // position, so dx/dy ended up as (mouseX - stageX) instead of the
+      // actual pointer movement, producing wildly wrong resize deltas.
+      const start={mx:e.clientX,my:e.clientY,...rect};
+      function onMove(e){
+        const dx=e.clientX-start.mx,dy=e.clientY-start.my;
+        let{x,y,w,h}=start;
+        if(corner.includes('e'))w=Math.max(MIN,start.w+dx);
+        if(corner.includes('s'))h=Math.max(MIN,start.h+dy);
+        if(corner.includes('w')){w=Math.max(MIN,start.w-dx);x=start.x+(start.w-w);}
+        if(corner.includes('n')){h=Math.max(MIN,start.h-dy);y=start.y+(start.h-h);}
+        Object.assign(rect,{x,y,w,h});
+        apply();
+        resize();
+      }
+      function onUp(){
+        removeEventListener('pointermove',onMove);
+        removeEventListener('pointerup',onUp);
+      }
+      addEventListener('pointermove',onMove);
+      addEventListener('pointerup',onUp);
+      handle.setPointerCapture(e.pointerId);
+    });
+  });
+})();
+
+syncUI();resize();
+
+// ── PNG Export ────────────────────────────────────────────────────────────────
+// Exports at the frame's own current device-pixel resolution — the pixel
+// label above the frame shows exactly this size, so what you see is what
+// you get; resize the frame to change the export dimensions.
+document.getElementById('btn-export-png').onclick=()=>{
+  const w=canvas.width,h=canvas.height;
+  const oc=document.createElement('canvas');oc.width=w;oc.height=h;
+  const og=oc.getContext('webgl');
+  if(!og){alert('WebGL not available for export');return;}
+  function compOff(t,s){const sh=og.createShader(t);og.shaderSource(sh,s);og.compileShader(sh);return sh;}
+  const op=og.createProgram();
+  og.attachShader(op,compOff(og.VERTEX_SHADER,VERT));
+  og.attachShader(op,compOff(og.FRAGMENT_SHADER,FRAG));
+  og.linkProgram(op);og.useProgram(op);
+  const ob=og.createBuffer();og.bindBuffer(og.ARRAY_BUFFER,ob);
+  og.bufferData(og.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),og.STATIC_DRAW);
+  const ol=og.getAttribLocation(op,'a_pos');og.enableVertexAttribArray(ol);
+  og.vertexAttribPointer(ol,2,og.FLOAT,false,0,0);
+  const OU={};
+  ['resolution','seed','cellScale','spawn','radius','radiusVar','connect','edgeWidth',
+   'elongMin','elongMax','bendAmpMin','bendAmpMax','bendFreqMin','bendFreqMax','bg','cell','edgeCol']
+    .forEach(n=>OU[n]=og.getUniformLocation(op,'u_'+n));
+  og.viewport(0,0,w,h);
+  og.uniform2f(OU.resolution,w,h);
+  og.uniform3fv(OU.bg,hex(state.colors[0]));
+  og.uniform3fv(OU.cell,hex(state.colors[1]));
+  og.uniform3fv(OU.edgeCol,hex(state.colors[2]));
+  og.uniform1f(OU.cellScale,state.scale);
+  og.uniform1f(OU.spawn,state.spawn);
+  og.uniform1f(OU.radius,state.radius*SHAPES[state.shape].radiusMul);
+  og.uniform1f(OU.radiusVar,state.radiusVar);
+  og.uniform1f(OU.connect,state.connect);
+  og.uniform1f(OU.edgeWidth,state.edge);
+  {
+    const sh=SHAPES[state.shape];
+    og.uniform1f(OU.elongMin,sh.elongMin);
+    og.uniform1f(OU.elongMax,sh.elongMax);
+    og.uniform1f(OU.bendAmpMin,sh.bendAmpMin);
+    og.uniform1f(OU.bendAmpMax,sh.bendAmpMax);
+    og.uniform1f(OU.bendFreqMin,sh.bendFreqMin);
+    og.uniform1f(OU.bendFreqMax,sh.bendFreqMax);
+  }
+  og.uniform2f(OU.seed,state.seed[0],state.seed[1]);
+  og.drawArrays(og.TRIANGLES,0,3);
+  const fc=document.createElement('canvas');fc.width=w;fc.height=h;
+  const ctx=fc.getContext('2d');ctx.drawImage(oc,0,0);
+  if(state.grain>0){
+    const gCanvas=makeGrainTile(220);
+    ctx.globalAlpha=state.grain*0.4;ctx.globalCompositeOperation='soft-light';
+    ctx.fillStyle=ctx.createPattern(gCanvas,'repeat');ctx.fillRect(0,0,w,h);
+    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  }
+  fc.toBlob(blob=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    // A random suffix on every export — without it, re-exporting the same
+    // shape at the same size downloads the identical filename each time,
+    // so the browser either silently overwrites or prompts to replace it.
+    const tag=Math.random().toString(36).slice(2,8);
+    a.download=`ooho-cells-${state.shape}-${w}x${h}-${tag}.png`;
+    a.click();URL.revokeObjectURL(a.href);
+  },'image/png');
+};
+</script>
+</body>
+</html>
